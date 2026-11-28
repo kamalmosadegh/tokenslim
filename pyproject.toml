@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tokenslim"
+name = "tokenslim-py"
 version = "0.1.0"
 description = "Reduce LLM agent token usage: compress prompts, truncate tool output, compact history, cache responses, and budget the context window."
 readme = "README.md"
