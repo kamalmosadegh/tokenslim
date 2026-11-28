@@ -98,6 +98,8 @@
     <div class="brand">Token<span>Slim</span></div>
     <nav class="main">
       <a href="#benchmark">Benchmark</a>
+      <a href="#code-mode">Code Mode</a>
+      <a href="#family">Family</a>
       <a href="#demo">Live demo</a>
       <a href="#not-measured">Not yet measured</a>
       <a href="https://github.com/kamalmosadegh/tokenslim">GitHub</a>
@@ -134,10 +136,11 @@
   <!-- ============================ BENCHMARK ============================ -->
   <section id="benchmark">
     <h2>The benchmark</h2>
-    <p class="muted">Three separate measurements, kept separate on purpose. All token counts use
+    <p class="muted">Four separate measurements, kept separate on purpose. All token counts use
       tiktoken (<code>cl100k_base</code>). Reproduce them with the scripts in the repository's
       <code>tests/</code> directory (<code>benchmark_headroom.py</code>,
-      <code>benchmark_headroom_own_extended.py</code>, <code>accuracy_eval.py</code>) after
+      <code>benchmark_headroom_own_extended.py</code>, <code>accuracy_eval.py</code>) and in
+      <code>benchmarks/compact-vs-trim/</code>, after
       <code>pip install tokenslim-py</code>.</p>
 
     <h3>Benchmark 1 — Extended redundant-log corpus (55 embedded facts)</h3>
@@ -179,6 +182,26 @@
       dumps): <strong>106 pass, 0 fail</strong>, and 6 marked <em>observe</em> by design — inputs where the
       correct behaviour is to keep the data and say so, rather than cut it.</p>
 
+    <h3>Benchmark 4 — Facts at the same budget: trimming vs summarization-style compression</h3>
+    <table>
+      <thead><tr><th>Method</th><th class="num">Tokens</th><th class="num">vs raw</th><th class="num">Facts kept</th></tr></thead>
+      <tbody>
+        <tr><td>Raw context</td><td class="num">353,319</td><td class="num">—</td><td class="num">55/55</td></tr>
+        <tr class="hl"><td>TokenSlim</td><td class="num">7,318</td><td class="num">−97.9%</td><td class="num">55/55</td></tr>
+        <tr><td>Extractive summary (same budget)</td><td class="num">7,274</td><td class="num">−97.9%</td><td class="num">1/55</td></tr>
+        <tr><td>Head+tail truncation (same budget)</td><td class="num">7,316</td><td class="num">−97.9%</td><td class="num">14/55</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Same corpus as Benchmark 1, counted here as plain joined text (Benchmark 1
+      counts per-message framing instead: 353,523 raw, 7,522 TokenSlim — same runs). Each baseline
+      was given exactly TokenSlim's output budget on each scenario, so all three compressed rows
+      cost the same; what differs is how many of the 55 facts — SHAs, trace IDs, emails, file
+      paths — survive. The extractive baseline is a small deterministic term-frequency summarizer
+      written for this test: a stand-in for summarization-style compression, <strong>not</strong>
+      any product's compaction feature — nothing here measures Claude Code's <code>/compact</code>
+      or any other product. Method, script and full per-scenario results:
+      <code>benchmarks/compact-vs-trim/</code> in the repository.</p>
+
     <div class="panel limits">
       <h3>Honest limits — read this before quoting the headline</h3>
       <ul>
@@ -192,6 +215,60 @@
           lines (errors, IDs, amounts).</li>
       </ul>
     </div>
+  </section>
+
+  <!-- ============================ CODE MODE ============================ -->
+  <section id="code-mode">
+    <h2>Code Mode shrinks definitions. TokenSlim shrinks results.</h2>
+    <p>An MCP-heavy agent pays for two different things, every turn. The first is
+      <strong>tool definitions</strong> — the schemas of every tool on every connected server,
+      re-sent with each request. The second is <strong>tool results</strong> — the logs, search
+      hits, file reads and query dumps the tools hand back, which then ride along in the context
+      for the rest of the session.</p>
+    <p>Claude Code's Code Mode (programmatic tool calling) attacks the first half: instead of
+      loading every definition into the context, the model writes code against the tools it
+      needs. In Cloudflare's published figures, describing ~2,594 tools the classic way costs
+      ≈1.17M tokens of definitions; with Code Mode the same surface costs ~1,000 tokens. Those
+      are Cloudflare's numbers, quoted as published — we did not re-measure them, and they are
+      about definitions only.</p>
+    <p>TokenSlim is the other half of that equation. Results are the bigger half of the bill —
+      one log dump gets re-sent on every later turn — and Code Mode does not trim them. The
+      library trims tool output before it re-enters the context (the benchmark above), and the
+      newest family member does it with no code changes at all:</p>
+    <h3>TokenSlim Gateway — the results-side layer</h3>
+    <p>An MCP proxy that sits between your client (Claude Code, Cursor, Cline, …) and the real
+      upstream server, and trims <strong>every tool-call result</strong> with TokenSlim before
+      it reaches the model. One line changes in your client config; the upstream server never
+      knows. Error results and non-text blocks pass through untouched, and if trimming ever
+      fails, the original result is forwarded as-is — the proxy never breaks the protocol.</p>
+    <div class="stats">
+      <div class="stat"><div class="n">8,062 → 244</div><div class="l">tokens through the gateway, bundled demo (−97.0%)</div></div>
+      <div class="stat"><div class="n">4/4</div><div class="l">embedded facts preserved (job id, request id, exit code, test total)</div></div>
+    </div>
+    <div class="cta">
+      <span class="pip">pip install tokenslim-gateway</span>
+      <a class="btn" href="https://github.com/kamalmosadegh/tokenslim-gateway">Gateway on GitHub</a>
+    </div>
+    <p class="note">Read the demo number honestly: the fixture is redundant log output, where
+      duplicate collapse does most of the work — the same honest limit as the library benchmark
+      above. The two techniques compose: Code Mode shrinks what the tools <em>are</em>;
+      TokenSlim shrinks what they <em>said</em>.</p>
+  </section>
+
+  <!-- ============================ FAMILY ============================ -->
+  <section id="family">
+    <h2>The family — four packages, one job</h2>
+    <p class="muted">All MIT-licensed, all live on PyPI, all built on the same trimming core.
+      Take the layer that matches how you work:</p>
+    <table>
+      <thead><tr><th>Package</th><th>What it is</th><th>Install</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://pypi.org/project/tokenslim-py/">tokenslim-py</a></td><td>The library + CLI: audit, trim, compact and compress agent tool outputs and logs in your own code.</td><td><code>pip install tokenslim-py</code></td></tr>
+        <tr><td><a href="https://pypi.org/project/tokenslim-mcp/">tokenslim-mcp</a></td><td>The MCP server: four tools (audit, compress, trim, compact) that any MCP client can call.</td><td><code>pip install tokenslim-mcp</code></td></tr>
+        <tr><td><a href="https://pypi.org/project/tokenslim-langgraph/">tokenslim-langgraph</a></td><td>The LangGraph / LangChain integration: trims tool results inside your graph without breaking the tool-calling protocol.</td><td><code>pip install tokenslim-langgraph</code></td></tr>
+        <tr><td><a href="https://pypi.org/project/tokenslim-gateway/">tokenslim-gateway</a></td><td>The MCP proxy: sits in front of any upstream MCP server and trims every tool result — no code changes.</td><td><code>pip install tokenslim-gateway</code></td></tr>
+      </tbody>
+    </table>
   </section>
 
   <!--
