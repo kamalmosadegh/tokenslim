@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install core
-        run: pip install -e ./core
+        run: pip install -e ./core pytest
       - name: Unit tests (offline estimator mode)
         env:
           TOKENSLIM_NO_TIKTOKEN: "1"
@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install core with tiktoken
-        run: pip install -e "./core[exact]"
+        run: pip install -e "./core[exact]" pytest
       - name: Unit tests (exact tiktoken counting)
         run: python -m pytest core/tests/test_tokenslim.py core/tests/test_strong.py core/tests/test_fact_recall.py core/tests/test_json_trim.py core/tests/test_adversarial.py -q
 
