@@ -2,25 +2,41 @@
 
 **Cut LLM agent token usage by 72.5% on realistic work — measured, not claimed.**
 
-TokenSlim is one repo with four packages that do the same job at four
-different layers: a zero-dependency Python library, an MCP server, an MCP
-gateway proxy, and a LangGraph / LangChain integration. Every number below
-was re-measured from a clean checkout on 2026-12-01 (Python 3.12,
-tiktoken 0.14.0, headroom-ai 0.45.0). Every benchmark is a runnable
-script in this repo — if a number cannot be re-run from this checkout,
-it says so.
+[![PyPI version](https://img.shields.io/pypi/v/tokenslim-py)](https://pypi.org/project/tokenslim-py/)
+[![CI](https://github.com/kamalmosadegh/tokenslim/actions/workflows/ci.yml/badge.svg)](https://github.com/kamalmosadegh/tokenslim/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue)](https://pypi.org/project/tokenslim-py/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Packages
+## Install
 
-| Package | PyPI | What it does |
-|---|---|---|
-| `core/` | `tokenslim-py` | Library + CLI: audit, compress, trim, compact, cache, budget |
-| `mcp/` | `tokenslim-mcp` | MCP server: the library as 4 tools, every result with before/after counts |
-| `gateway/` | `tokenslim-gateway` | MCP proxy: trims every upstream tool result before it reaches the model |
-| `langgraph/` | `tokenslim-langgraph` | Trim node + agent middleware for LangGraph / LangChain |
+```bash
+pip install tokenslim-py            # core library + CLI
+pip install tokenslim-mcp           # MCP server, four tools
+pip install tokenslim-gateway       # MCP proxy, trims results
+pip install tokenslim-langgraph     # LangGraph + LangChain integration
+```
 
-All four are MIT, all four are at v1.0.0, and the three integrations
-depend on the library (`tokenslim-py`), not on a copy of it.
+One repo, four packages, same job at four layers: a zero-dependency
+Python library, an MCP server, an MCP gateway proxy, and a
+LangGraph / LangChain integration. All four are MIT and at v1.0.0; the
+three integrations depend on the library (`tokenslim-py`), not on a
+copy of it.
+
+## Quickstart
+
+```python
+from tokenslim import audit, truncate_text, compact_history, compress
+
+audit(messages)                                     # 1. find the waste
+truncate_text(tool_output, max_tokens=400)           # 2. trim bulky outputs
+compact_history(messages, max_tokens=8000)          # 3. compact old history
+compress(prompt, rate=0.7)                           # 4. compress the prompt
+```
+
+Every number below was re-measured from a clean checkout on 2026-12-01
+(Python 3.12, tiktoken 0.14.0, headroom-ai 0.45.0), and every benchmark
+is a runnable script in this repo — if a number can't be re-run from
+this checkout, it says so. Full measured results are right below.
 
 ## Measured results
 
