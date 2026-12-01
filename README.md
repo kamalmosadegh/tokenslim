@@ -1,21 +1,34 @@
-# tokenslim
+# TokenSlim
 
-[![CI](https://github.com/kamalmosadegh/tokenslim/actions/workflows/ci.yml/badge.svg)](https://github.com/kamalmosadegh/tokenslim/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
-![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+**Cut LLM agent token usage by 72.5% on realistic work — measured, not claimed.**
 
-**Cut LLM agent token usage by ~72% in real scenarios — without changing your model and without a compressor model.**
+TokenSlim is one repo with four packages that do the same job at four
+different layers: a zero-dependency Python library, an MCP server, an MCP
+gateway proxy, and a LangGraph / LangChain integration. Every number below
+was re-measured from a clean checkout on 2026-12-01 (Python 3.12,
+tiktoken 0.14.0, headroom-ai 0.45.0). Every benchmark is a runnable
+script in this repo — if a number cannot be re-run from this checkout,
+it says so.
 
-tokenslim composes the strongest open-source techniques for token reduction into one small, zero-dependency Python library + CLI: measure the waste, trim bulky tool outputs, compact old history, compress prompts, cache repeats, and budget a tight context window.
+## Packages
 
-## Goal
+| Package | PyPI | What it does |
+|---|---|---|
+| `core/` | `tokenslim-py` | Library + CLI: audit, compress, trim, compact, cache, budget |
+| `mcp/` | `tokenslim-mcp` | MCP server: the library as 4 tools, every result with before/after counts |
+| `gateway/` | `tokenslim-gateway` | MCP proxy: trims every upstream tool result before it reaches the model |
+| `langgraph/` | `tokenslim-langgraph` | Trim node + agent middleware for LangGraph / LangChain |
 
-Verifiable savings, not claimed savings. Every number in this README comes from a runnable script in `tests/` with a fact-recall check attached: compression only counts if the ERROR line, the trace ID, the amount, and the answer still survive. That is the whole point of the project — transparency you can re-run.
+All four are MIT, all four are at v1.0.0, and the three integrations
+depend on the library (`tokenslim-py`), not on a copy of it.
 
-## Real benchmark (exact tiktoken counting)
+## Measured results
 
-A realistic coding-agent transcript — 17 messages: system prompt, 3 tool schemas, varied tool outputs (grep, source file, pytest log, API JSON), one realistic re-read of the same file, 3 RAG chunks:
+### Realistic coding-agent transcript (exact tiktoken counting)
+
+17 messages: system prompt, 3 tool schemas, grep / source / pytest /
+API-JSON tool outputs, one re-read file, 3 RAG chunks.
+Reproduce: `python core/tests/benchmark_real.py`
 
 | Step | Tokens | Cumulative reduction |
 |---|---:|---:|
@@ -25,125 +38,172 @@ A realistic coding-agent transcript — 17 messages: system prompt, 3 tool schem
 | 3. + compress RAG chunks (rate 0.75) | 1,576 | −26.7% |
 | 4. + compact history (budget 2,500) | **592** | **−72.5%** |
 
-On pathological inputs (the same 5k-token log pasted 10×) the pipeline reaches ~98%, but **72.5% is the honest number for realistic work** — your mileage depends on how much of your context is tool output. Run it yourself: `python tests/benchmark_real.py`.
+On pathological inputs (the same 5k-token log pasted 10×) the pipeline
+reaches ~98%, but **72.5% is the honest number for realistic work** —
+your mileage depends on how much of your context is tool output.
 
-**Test suite:** 42 unit tests (incl. 18 fact-recall tests that prove compressed output keeps load-bearing facts) + 12 stress tests (massive histories, 600 KB single-line dumps, deep JSON, Unicode, cache precision under 2000 lookups, adversarial compression) + 112 adversarial cases (106 PASS / 0 FAIL / 6 by-design OBSERVE — contradictory values and no-signal rows are kept on purpose) — all passing in CI.
+### Head-to-head vs Headroom 0.45.0 (same inputs, same tiktoken counter)
 
-### Head-to-head vs Headroom (measured 2026-11-28, same inputs, same tiktoken counter)
-
-Headroom is the strongest tool in this space (~81k stars) and deserves a fair comparison. Run it yourself: `python tests/benchmark_headroom.py` (needs `pip install headroom-ai`).
+Reproduce: `python core/tests/benchmark_headroom.py`
 
 | Scenario | TokenSlim | Headroom |
 |---|---|---|
-| Coding session, 40 turns, buried ERROR line (179,631 tok) | 2,965 (−98.3%), 5/5 facts | 57,111 (−68.2%), 5/5 facts |
+| Coding session, 40 turns, buried ERROR line (179,631 tok) | 3,683 (−97.9%), 5/5 facts | 57,111 (−68.2%), 5/5 facts |
 | RAG, 12 chunks, 2 answer it (3,125 tok) | 1,128 (−63.9%), 2/2 facts | 3,125 (−0.0%), 2/2 facts |
 
-Honest reading: on English logs Headroom keeps the facts too — including the buried ERROR line. TokenSlim's edge is depth of savings on the same input (98% vs 68%), and one place where Headroom's routers do nothing at all: small messages under its 250-token floor. TokenSlim's 98% figures still include history compaction (old turns deleted) — the 5/5 fact checks are what make the number meaningful. Headroom's ML text compressor (261 MB ONNX model) did not run in this environment, so this compares its heuristic routers only.
+Honest reading: on English logs Headroom keeps the facts too — including
+the buried ERROR line. TokenSlim's edge is depth of savings on the same
+input, and one place where Headroom's routers do nothing at all: small
+messages under its 250-token floor. Headroom's ML text compressor
+(261 MB ONNX model) did not run in this environment, so this compares
+its heuristic routers only.
 
-On a larger 55-fact table (same method, `tests/benchmark_headroom_own_extended.py`): TokenSlim kept **55/55 facts at −97.9%** (353,523 → 7,522 tokens); Headroom kept 52/55 at −41.7%. All three Headroom misses are the same systematic drop (an `fs-search` path fact).
+### Accuracy eval: does the model still answer correctly after compression?
 
-On a 24-question accuracy eval (single run per model, two models — small eval, stated plainly): raw context, TokenSlim and Headroom all scored **23/24** — TokenSlim *matches* them, it does not beat them — while using **−73.9%** average context tokens vs raw (386 vs 1,476). Reproduce with `python tests/accuracy_eval.py --rescore`.
+24 questions, exact verifiable answers, one run per model
+(GLM-5.3-Flash, temperature 0). Recorded 2026-11-28; re-derive the score
+without model calls: `python core/tests/accuracy_eval.py --rescore`
 
-## Techniques and their origins
+| Condition | Score | Avg context tokens |
+|---|---:|---:|
+| Raw context | 23/24 | 1,476 |
+| TokenSlim | 23/24 | 386 (−73.8%) |
+| Headroom | 23/24 | 681 |
 
-| Technique | Module | Inspired by |
+TokenSlim *matches* raw and Headroom — it does not beat them — while
+using 73.8% fewer context tokens. The one miss (`rag-4`) is missed by
+all three conditions. Small eval, stated plainly.
+
+### Larger fact table (recorded, not re-runnable from this checkout)
+
+8 scenarios, 55 tracked facts. Totals re-derived from the saved
+`core/tests/benchmark_headroom_own_extended_results.json`:
+TokenSlim **55/55 facts at −97.9%** (353,523 → 7,522 tokens);
+Headroom 52/55 at −41.7%. All three Headroom misses are the same
+systematic drop (an `fs-search` path fact).
+**Caveat:** the live script needs a `real_world_agent_benchmark`
+fixture module that is not committed to this repo, so this table cannot
+currently be re-run from a clean checkout. Committing the fixture is
+tracked as a pre-launch fix; until then, treat this row as recorded,
+not reproduced.
+
+### Integrations (each demo re-run 2026-12-01)
+
+| Integration | Demo | Result |
 |---|---|---|
-| Prompt compression (filler/stopword/redundancy cuts, protects code & terms) | `compressor.compress()` | [microsoft/LLMLingua](https://github.com/microsoft/llmlingua) (EMNLP'23) |
-| History compaction (elide old tool results, summarize old turns) | `compactor.compact_history()` | [letta-ai/letta](https://github.com/letta-ai/letta) (MemGPT) |
-| Tool-output trimming (head+tail text, JSON arrays/strings, logs) | `truncator.*` | token-optimization repos ([topic](https://github.com/topics/token-optimization)) |
-| Response caching (exact + fuzzy Jaccard, no embeddings) | `cache.TokenCache` | [GPTCache](https://github.com/zilliztech/GPTCache) |
-| Context budgeting (score-per-token greedy selection) | `budget.select()` | LangChain-style memory budgets |
-| Token auditing (where do the tokens go? + suggestions) | `audit.audit()` | [GitHub Agentic Workflows guide](https://github.blog/ai-and-ml/github-copilot/improving-token-efficiency-in-github-agentic-workflows/) |
+| Gateway proxy | `python gateway/examples/demo.py` | 8,062 → 241 tokens (−97.0%), 4/4 facts kept |
+| LangGraph node | `python langgraph/examples/mini_graph.py` | tool output 10,261 → 409 (96.0%); total state 10,317 → 465 (95.5%) with exact tiktoken counting (chars/4 estimator: 6,487 → 397, 93.9%; 6,534 → 444, 93.2%) |
+| MCP server trim | asserted in `mcp/tests/test_tokenslim_mcp.py` | 3,297 → 196 tokens (−94.1%), buried ERROR line kept 1/1 |
 
 ## Install
 
 ```bash
-pip install .            # zero required dependencies
-pip install ".[exact]"   # optional: exact tiktoken counting (downloads encoding on first use)
+pip install tokenslim-py            # core library + CLI, zero required dependencies
+pip install tokenslim-mcp           # MCP server (needs mcp<2)
+pip install tokenslim-gateway       # MCP proxy (needs mcp>=2)
+pip install tokenslim-langgraph     # LangGraph/LangChain (needs langchain>=1.0)
 ```
 
-Offline or air-gapped? Export `TOKENSLIM_NO_TIKTOKEN=1` to force the chars/4 estimator — everything works, ratios stay identical.
+Or from this repo:
+
+```bash
+pip install -e ./core
+pip install -e ./mcp ./gateway ./langgraph
+```
 
 ## Quickstart
 
 ```python
 from tokenslim import audit, suggestions, truncate_text, compact_history, compress
 
-# 1. Measure first — where do the tokens go?
-report = audit(messages)          # OpenAI-style message list
+report = audit(messages)          # where do the tokens go?
 for tip in suggestions(report):
     print(tip)
 
-# 2. Trim bulky tool outputs
-for m in messages:
+for m in messages:                # trim bulky tool outputs
     if m["role"] == "tool":
         m["content"] = truncate_text(m["content"], max_tokens=400)
 
-# 3. Compact old history, keep the recent tail verbatim
 messages, saved = compact_history(messages, max_tokens=8000, keep_recent=6)
-
-# 4. Compress prompts (LLMLingua-style, no model needed)
 short = compress(prompt, rate=0.7, protected={"OAuth", "my_api_key"})
 ```
 
-### Cache repeated calls
-
-```python
-from tokenslim import TokenCache
-
-cache = TokenCache(threshold=0.75)
-hit = cache.get(prompt)
-if hit is None:
-    hit = call_llm(prompt)
-    cache.put(prompt, hit)
-cache.stats()  # {"hits": 3, "misses": 1, "saved_tokens": 412, "entries": 4}
-```
-
-### Budget a tight context window
-
-```python
-from tokenslim import allocate, select
-
-budget = allocate(128000)  # system 10%, tools 15%, history 50%, retrieval 25%
-kept, dropped = select(rag_chunks, budget["retrieval"])  # keeps best score-per-token
-```
-
-## CLI
+One-line integrations:
 
 ```bash
-tokenslim stats big_prompt.txt
-tokenslim compress prompt.txt --rate 0.6
-tokenslim trim server.log --max-tokens 400     # or --lines 100
-tokenslim audit messages.json                  # waste report + suggestions
+# MCP server (Claude Code, Cursor, …)
+claude mcp add tokenslim -- tokenslim-mcp
+
+# Gateway proxy: put it in front of any MCP server
+tokenslim-gateway -- npx -y @modelcontextprotocol/server-github
 ```
 
-## Design notes
+```python
+# LangGraph: one node between tools and model
+graph.add_node("trim", trim_tool_messages)
+graph.add_edge("tools", "trim")
+graph.add_edge("trim", "model")
+```
 
-- **Zero required dependencies** — falls back to a chars/4 token estimator when tiktoken is absent.
-- **Deterministic** — compression and compaction are reproducible; easy to test and diff.
-- **Measure → cut** — `audit()` exists because the biggest waste is usually one or two repeated tool dumps, not the prompt.
-- **Model-free, upgradeable** — wrap [LLMLingua-2](https://github.com/microsoft/llmlingua) for stronger compression and plug an LLM summarizer into `compact_history(summarizer=...)` without changing call sites.
-- **Budget guarantees** — compaction always terminates and always fits the requested budget (fuzz-tested with 12 adversarial stress cases).
-
-## Test
+## Tests
 
 ```bash
-pip install -e .
-TOKENSLIM_NO_TIKTOKEN=1 python -m unittest discover -s tests -v   # fast, offline
-python tests/stress_test.py                                        # 12 stress cases
-python tests/benchmark_real.py                                     # realistic benchmark
+./run_tests.sh                    # everything: core + 3 integrations
 ```
 
-## Roadmap
+Per package (all passing, re-run 2026-12-01):
 
-- [ ] Optional LLMLingua-2 backend for model-grade compression
-- [ ] LiteLLM / OpenAI SDK middleware (drop-in request rewriting)
-- [ ] MCP server exposing tokenslim as a tool
-- [ ] Semantic cache with optional embedding backend
+| Suite | Result |
+|---|---|
+| Core unit tests (offline estimator) | 43 passed |
+| Core stress tests | 12/12 passed |
+| Core adversarial cases | 112 total: 106 PASS / 0 FAIL / 6 by-design OBSERVE |
+| Core smart tests (fact-recall scripts) | 2/2 PASS |
+| Gateway tests (unit + stdio end-to-end) | 19 passed |
+| LangGraph tests | **13/13** with exact tiktoken counting and with the chars/4 estimator |
+| MCP server tests (incl. live stdio protocol test) | 10 passed |
 
-## Contributing
+## Known issues
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). PRs welcome.
+- **Fixed 2026-12-01: LangGraph middleware fact-preservation test failed
+  under exact tiktoken counting.** `smart_truncate` at a 200-token budget
+  split the fact `exit_code=137` across the elision boundary
+  (`exit_code=1` … `[10057 tokens elided]` … `37 (OOM)`). Root cause: the
+  head/tail cuts were blind character cuts that could land mid-token, and
+  the signal line overlapping the boundary was truncated at the same
+  cut. Fix: head/tail cuts now snap to the nearest newline or space
+  (`_snap_head_tail` in `core/src/tokenslim/smart.py`, snap bounded to
+  200 chars), so a fact is never split across the cut. Verified
+  2026-12-01: LangGraph tests 13/13 with exact tiktoken counting and
+  with the chars/4 estimator; full suites green (core 43, gateway 19,
+  LangGraph 13, MCP 10). Demo numbers moved slightly with the fix
+  (gateway 8,062 → 241; LangGraph tool output 10,261 → 409) and the
+  numbers in this README are the re-measured ones.
+
+## Honest limits
+
+- Compression is heuristic (LLMLingua-style), not model-grade. Facts
+  are scored to survive, but no heuristic is a guarantee for
+  arbitrary text.
+- Savings scale with redundancy. Unique prose trims far less; content
+  already under the cap is not touched at all.
+- The ~98% figures are mostly history compaction — deletion, not
+  compression — and are labelled as such wherever they appear.
+- The gateway trims text results only, stdio only, one upstream per
+  process (see `docs/gateway-limitations.md`).
+- The LangGraph integration trims per-message only; it never compacts
+  history inside a live graph, because LangGraph state is keyed by
+  message id (see `docs/langgraph-integration.md`).
+
+## Repo map
+
+```
+core/        library + CLI (src/tokenslim), tests, examples, docs
+mcp/         MCP server (tokenslim_mcp), server.json, tests
+gateway/     MCP proxy (src/tokenslim_gateway), examples, tests
+langgraph/   LangGraph node + LangChain middleware, examples, tests
+docs/        benchmark page (docs/index.html), llms.txt, integration docs
+```
 
 ## License
 
