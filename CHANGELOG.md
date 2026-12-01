@@ -14,6 +14,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 ### Fixed
 - `smart_truncate` dropped facts living in a single over-long line (e.g. one-line JSON): it now keeps the window around the signal match instead of the whole line.
 
+## [1.0.0] - 2026-12-01
+
+### Added
+- Monorepo merge: `tokenslim-mcp`, `tokenslim-gateway` and
+  `tokenslim-langgraph` (previously separate repos) now live in this
+  repo as `mcp/`, `gateway/` and `langgraph/`, with no code changes —
+  relocation only. One root README, one CHANGELOG, one CI workflow,
+  one test command (`./run_tests.sh`).
+- Unified benchmark tables in the root README with a reproduction
+  command for every row.
+
+### Fixed
+- Stale head-to-head number: fixture-1 TokenSlim result was listed
+  as 2,965 tokens (−98.3%); the current code measures 3,683
+  (−97.9%), re-run 2026-12-01. Corrected to the measured value.
+- Accuracy-eval average rounded wrong: −73.9% → −73.8% (386.4 vs
+  1,475.5 average context tokens, re-derived from the saved
+  results JSON).
+- `smart_truncate` split a fact across the head/tail elision boundary
+  when the cut landed mid-token (LangGraph middleware test failed
+  under exact tiktoken counting: `exit_code=137` came out as
+  `exit_code=1` … `37 (OOM)`). Head/tail cuts now snap to the nearest
+  newline or space (`_snap_head_tail`, bounded to 200 chars); LangGraph
+  tests are 13/13 under both counters, verified 2026-12-01.
+
+### Known gaps (not fixed in 1.0)
+- `tests/benchmark_headroom_own*.py` cannot run from a clean
+  checkout: they import a `real_world_agent_benchmark` fixture
+  module that was never committed. The recorded 55/55-fact table
+  is labelled "recorded, not reproduced" in the README until the
+  fixture is committed.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
